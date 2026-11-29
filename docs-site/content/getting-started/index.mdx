@@ -1,0 +1,114 @@
+---
+title: Getting Started
+description: Install the agents plugin, wire a client to Mesh MCP, and run the pr-review demo end to end.
+---
+
+# Getting Started
+
+The agents plugin ships as a mesh-llm plugin binary plus packaged Agent
+Skills. Install it once per node, connect any MCP-capable client to Mesh's
+endpoint, and agents become callable from ordinary prompts.
+
+## Install
+
+```bash
+mesh-llm plugins install Mesh-LLM/agents
+```
+
+Released archives include the `skills/` directory. Install the plugin skills
+into detected AI clients:
+
+```bash
+mesh-llm skills install
+```
+
+Agent launch commands such as `mesh-llm goose`, `mesh-llm pi`,
+`mesh-llm opencode`, and `mesh-llm claude` also install available plugin
+skills before starting a session, so this step is usually automatic.
+
+## Connect a client
+
+The normal MCP endpoint is hosted by the running mesh node. Launching a
+supported client through mesh-llm wires it to the endpoint, including the
+agents tools:
+
+```bash
+mesh-llm opencode
+mesh-llm goose
+mesh-llm pi
+mesh-llm claude
+```
+
+Or register the endpoint in any tool that speaks MCP over HTTP:
+
+```text
+http://127.0.0.1:3131/mcp
+```
+
+## Run the demo agent
+
+The repository includes a ready-to-use pull request reviewer under
+[examples/pr-review](https://github.com/Mesh-LLM/agents-plugin/tree/main/examples/pr-review).
+Copy it into your local agent registry and validate:
+
+```bash
+mkdir -p ~/.mesh-llm/agents
+cp -R examples/pr-review ~/.mesh-llm/agents/pr-review
+mesh-llm agents validate pr-review
+```
+
+Prefer starting from a skeleton instead? The authoring CLI generates the same
+shape:
+
+```bash
+mesh-llm agents init pr-review --runtime opencode
+```
+
+Then use it. You should not have to know agents exist — a natural prompt is
+enough:
+
+```text
+Code review Mesh-LLM/mesh-llm#708.
+```
+
+```text
+Review the current branch for correctness regressions and missing tests.
+```
+
+```text
+Show me the findings artifact from that review.
+```
+
+The client discovers `pr-review` through Mesh MCP, Mesh sends the A2A task,
+the ACP harness runs the review, and the answer comes back with
+`summary.md` and `findings.json` artifacts you can open with
+`agents.view_text_artifact` and `agents.view_data_artifact`.
+
+## What commonly goes wrong
+
+- **Client cannot see the agents tools.** The mesh node must be running; the
+  endpoint is `http://127.0.0.1:3131/mcp`. Tools surfaced through Mesh's
+  aggregate endpoint are prefixed with the plugin name, so look for
+  `agents.get_agents` and friends.
+- **Harness not installed.** The demo `runtime.toml` drives OpenCode through
+  ACP. If `opencode` is not installed and on `PATH`, the task fails at
+  startup — switch `runtime.type` to another harness or install OpenCode.
+- **Agent does not appear.** Definitions must be `enabled = true` in
+  `runtime.toml`. Run `mesh-llm agents list` to see what the registry loaded.
+- **Validation failures.** Run `mesh-llm agents validate pr-review` after any
+  edit; `runtime.toml` rejects unknown fields, so typos are caught here.
+
+## Reference
+
+| Command | Purpose |
+| --- | --- |
+| `mesh-llm plugins install Mesh-LLM/agents` | Install the plugin. |
+| `mesh-llm skills install` | Install plugin skills into detected clients. |
+| `mesh-llm agents list` | List loaded local agent definitions. |
+| `mesh-llm agents validate [agent-id]` | Validate one agent, or all. |
+| `mesh-llm agents init <agent-id> --runtime opencode` | Generate a starter definition. |
+| `mesh-llm agents show <agent-id>` | Print one agent definition. |
+| `mesh-llm agents enable <agent-id>` / `disable <agent-id>` | Toggle an agent. |
+
+Next: [Defining Agents](/authoring/) explains what `agents init` created and
+how to write your own agents.

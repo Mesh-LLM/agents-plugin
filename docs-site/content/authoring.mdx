@@ -1,0 +1,196 @@
+---
+title: Defining Agents
+description: Agent Cards, runtime.toml execution policy, instructions, template substitutions, and the authoring CLI.
+---
+
+# Defining Agents
+
+An agent is defined once, in one directory, on the node that should run it:
+
+```text
+~/.mesh-llm/agents/<agent-id>/
+  agent-card.json
+  runtime.toml
+  instructions.md
+```
+
+- `agent-card.json` is the public contract — the native
+  [A2A Agent Card](https://a2a-protocol.org/latest/specification/#8-agent-discovery-the-agent-card)
+  answering *what can this agent do and how do clients talk to it?*
+- `runtime.toml` is the private execution policy — *how does this machine
+  actually run the agent?* It is never advertised.
+- `instructions.md` is the operating brief delivered to the harness.
+
+The shortest way to create one:
+
+```bash
+mesh-llm agents init pr-review --runtime opencode
+```
+
+The richer demo is
+[examples/pr-review](https://github.com/Mesh-LLM/agents-plugin/tree/main/examples/pr-review)
+in the repository.
+
+## agent-card.json
+
+The card describes the name, description, version, A2A interface, supported
+input/output modes, streaming capability, and skills. Edit the descriptive
+parts freely; Mesh owns the served A2A URL, so the `supportedInterfaces` entry
+for mesh-local agents is a placeholder Mesh replaces when it exposes the
+agent:
+
+```json
+{
+  "name": "Pr Review",
+  "description": "Reviews pull requests and returns prioritized findings with file/line references.",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "http://127.0.0.1:3131/a2a/agents/pr-review",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": { "streaming": true },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/markdown"],
+  "skills": [
+    {
+      "id": "pr-review",
+      "name": "Pull request review",
+      "description": "Inspect a GitHub pull request and report correctness, regression, and test risks.",
+      "tags": ["github", "code-review", "pull-request"]
+    }
+  ]
+}
+```
+
+Keep skill ids and tags stable — clients match ordinary prompts like "review
+this PR" against them. Do not put local secrets or harness-only details in the
+card.
+
+## runtime.toml
+
+All fields have defaults, and unknown fields are rejected by validation. The
+top-level keys are `enabled` (load the agent) and `visibility` (`private` or
+`public`, default `private`).
+
+### `[runtime]`
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `opencode` \| `goose` \| `pi` \| `acp` \| `remote` | `opencode` | Named values are ACP presets; `acp` takes an explicit command; `remote` targets an externally hosted A2A agent. |
+| `command` | string | none | Override the harness command (e.g. an explicit binary path). |
+| `args` | string[] | preset-dependent | Arguments appended to the command. |
+| `model` | string | none | Model hint passed to the harness (example uses `"auto"`). |
+| `session_policy` | string | `"per_task"` | Session reuse policy. |
+| `max_concurrent_tasks` | integer | `1` | Caps simultaneous tasks; `1` is safest for agents that mutate workspaces. |
+
+### `[runtime.queue]`
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `mode` | `queue` \| `reject` | `queue` | What happens when the agent is already at its concurrency cap. |
+| `max_pending_tasks` | integer | `16` | Queued tasks allowed before `reject` mode starts failing new sends. |
+
+### `[runtime.workspace]`
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `mode` | `temp_per_task` \| `path` \| `agent_dir` \| `none` | `temp_per_task` | Fresh temporary workspace per task; `path` pins a checkout; relative paths resolve against the agent directory. |
+| `path` | string | none | Workspace path for `mode = "path"`. |
+| `prefix` | string | `"mesh-a2a-"` | Temp directory name prefix. |
+| `keep` | `on_failure` \| `never` \| `always` | `on_failure` | Failed workspaces are kept for debugging. |
+
+### `[instructions]`
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `file` | string | none | Instruction file, relative to the agent directory. |
+| `delivery` | `first_prompt` \| `top_of_mind` \| `none` | `first_prompt` | `first_prompt` prepends the instructions to the first task prompt. |
+
+### `[tools]`
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `[tools.mesh] enabled` | boolean | `true` | Give the harnessed agent Mesh's own MCP tools. |
+| `[tools.mesh] available_tools` | string[] | the six `agents.*` tools | Subset exposed to the harness. |
+| `[[tools.extra]]` | list | empty | Additional tools: `name`, `type` (`mcp` or `harness_builtin`), `command`, `args`, `timeout_secs`, `env_keys`, `available_tools`. |
+
+### `[policy]`
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `approval` | string | unset | Harness approval policy. |
+| `filesystem` | string | unset | Filesystem access policy (example: `"workspace"`). |
+| `network` | string | unset | Network access policy (example: `"enabled"`). |
+| `max_task_seconds` | integer | unset | Wall-clock cap per task (example: `1800`). |
+| `advertise_on_mesh` | boolean | `false` | Gossip the agent to other mesh nodes. |
+| `public_mesh` | boolean | `false` | Guards against accidental publication on a public mesh. |
+
+### Template substitutions
+
+`{{ ... }}` substitutions are expanded when a task starts (task values do not
+exist earlier) in `command`, every `args` item, and every `env` value.
+Environment references use `$HOME`, `${HOME}`, or `{{ env.HOME }}`. Missing
+variables are configuration errors, caught by validation and at task start.
+
+| Variable | Example value |
+| --- | --- |
+| `{{ agent.id }}` | `pr-review` |
+| `{{ agent.name }}` | `Pr Review` |
+| `{{ agent.dir }}` | `/Users/alice/.mesh-llm/agents/pr-review` |
+| `{{ agent.card_path }}` | `…/agents/pr-review/agent-card.json` |
+| `{{ agent.runtime_path }}` | `…/agents/pr-review/runtime.toml` |
+| `{{ task.id }}` | `task-01J8R2` |
+| `{{ task.workspace }}` | `…/mesh-a2a-pr-review-task-01J8R2` |
+| `{{ task.prompt_path }}` | `…/runtime/task-01J8R2/prompt.txt` |
+| `{{ task.artifacts_dir }}` | `…/runtime/task-01J8R2/artifacts` |
+| `{{ task.logs_dir }}` | `…/runtime/task-01J8R2/logs` |
+| `{{ instructions.file }}` | `…/agents/pr-review/instructions.md` |
+| `{{ mesh.mcp_url }}` | `http://127.0.0.1:3131/mcp` |
+| `{{ mesh.api_url }}` | `http://127.0.0.1:3131` |
+| `{{ mesh.openai_url }}` | `http://127.0.0.1:9337/v1` |
+| `{{ mesh.model }}` | `auto` |
+| `{{ mesh.data_dir }}` | `/Users/alice/.mesh-llm` |
+| `{{ env.HOME }}`, `$HOME`, `${HOME}` | `/Users/alice` |
+
+## instructions.md
+
+The operating brief: what to prioritize, how to format output, what not to
+do. The `pr-review` example prioritizes correctness bugs, security risks,
+missing tests, and operational risks, and asks for actionable findings with
+file and line references.
+
+## Authoring CLI
+
+Agent ids may contain only ASCII letters, digits, `-`, and `_`. All commands
+accept `--dir` to override the default `~/.mesh-llm/agents` registry.
+
+```bash
+mesh-llm agents list [--json]
+mesh-llm agents init <agent-id> --runtime opencode [--force]
+mesh-llm agents validate [agent-id]
+mesh-llm agents show <agent-id> [--json]
+mesh-llm agents enable <agent-id>
+mesh-llm agents disable <agent-id>
+```
+
+`--runtime` accepts `opencode` (default), `goose`, `pi`, `acp`, or `remote`;
+`--force` replaces an existing generated directory.
+
+## What commonly goes wrong
+
+- **Unknown field errors.** `runtime.toml` uses `deny_unknown_fields`, so any
+  typo is a hard validation error. Run `mesh-llm agents validate` after edits.
+- **Secrets exposed by publishing.** Definitions start private and stay that
+  way unless you set `policy.advertise_on_mesh = true`. A published agent runs
+  with its owning node's configured tools — treat publishing as permission for
+  other peers to send it work.
+- **Unset policy defaults.** `filesystem`, `network`, `approval`, and
+  `max_task_seconds` default to unset; harnesses get their own defaults unless
+  you set a policy explicitly.
+- **Concurrency surprises.** `max_concurrent_tasks` defaults to `1`; extra
+  tasks queue up to `max_pending_tasks` (16) and then fail in `reject` mode.
+
+Next: [MCP Tools](/mcp-tools/) covers how clients call agents once defined.

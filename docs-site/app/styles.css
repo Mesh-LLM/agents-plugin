@@ -1,0 +1,89 @@
+:root {
+  --onnx-accent: #3b82f6;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--onnx-accent) 24%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--onnx-accent);
+  outline-offset: 3px;
+}
+
+.meshllm-brand {
+  display: inline-flex;
+  align-items: center;
+  width: 132px;
+  height: 36px;
+  overflow: hidden;
+}
+
+.meshllm-logo {
+  display: block;
+  width: 132px;
+  height: auto;
+  filter: none;
+  mix-blend-mode: normal;
+}
+
+.nextra-navbar a:hover .meshllm-logo {
+  filter: none;
+}
+
+.dark .meshllm-logo,
+.dark .nextra-navbar a:hover .meshllm-logo {
+  filter: invert(1);
+}
+
+.nextra-content {
+  font-size: 1rem;
+  line-height: 1.72;
+}
+
+.nextra-content p,
+.nextra-content li {
+  max-width: 72ch;
+}
+
+.nextra-content h2,
+.nextra-content h3 {
+  scroll-margin-top: 6rem;
+}
+
+.nextra-content a {
+  text-underline-offset: 0.18em;
+}
+
+.onnx-not-found {
+  margin: 8rem auto;
+  max-width: 36rem;
+  padding: 0 1.5rem;
+}
+
+.onnx-not-found__eyebrow {
+  color: var(--onnx-accent);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .meshllm-brand,
+  .meshllm-logo {
+    width: 108px;
+  }
+}

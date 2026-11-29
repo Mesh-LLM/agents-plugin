@@ -1,0 +1,93 @@
+---
+title: Architecture
+description: The three crates, local and remote task flow, task persistence, and how to add a new runtime.
+---
+
+# Architecture
+
+The plugin is a Rust workspace of three crates. It runs in two modes: as a
+mesh-llm plugin, launched by the host when `MESH_LLM_PLUGIN_ENDPOINT` is set
+(the default plugin name is `agents`), or as the standalone `agents` CLI.
+
+```text
+AI client -> Mesh MCP -> agent discovery -> A2A task -> ACP harness -> artifacts -> AI client
+```
+
+## Crates
+
+| Crate | Owns | Depends on |
+| --- | --- | --- |
+| `mesh-agents-a2a` | Agent Card loading, the directory-backed registry, runtime config parsing, the local A2A service, and the SQLite task store. | Official `a2a-lf`, `a2a-client-lf`, `a2a-server-lf` crates for protocol types. |
+| `mesh-agents-acp-bridge` | ACP command planning, harness command resolution, workspace setup, event translation, and task execution. | The official `agent-client-protocol` crate. |
+| `mesh-agents-cli` | The user-facing CLI, the stdio MCP server, and the mesh-llm plugin integration. | `mesh_llm_plugin` plus the two crates above. |
+
+Packaged Agent Skills live under
+[skills/](https://github.com/Mesh-LLM/agents-plugin/tree/main/skills) —
+`mesh-agents` (delegating work) and `mesh-agent-authoring` (writing
+definitions).
+
+## What happens on a task
+
+1. The client calls `agents.send_message` through Mesh MCP.
+2. The plugin looks up the agent in its registry. Local agents run on this
+   node; the ACP bridge builds the harness command by resolving the
+   `runtime.type` preset (or explicit `command`), expands `{{ ... }}`
+   substitutions, and prepares the configured workspace (`temp_per_task` by
+   default, with `on_failure` cleanup).
+3. Concurrency is enforced per agent by `max_concurrent_tasks` gates; extra
+   tasks queue up to `queue.max_pending_tasks` or fail fast in `reject` mode.
+4. The harness session streams events back through the bridge, which turns
+   them into A2A task updates and artifacts.
+5. Task state is written to a per-agent SQLite store under the mesh data
+   directory, so `agents.get_task` and artifact reads work long after the
+   harness exits.
+
+## Remote routing (in progress)
+
+For `runtime.type = "remote"` agents, the plugin exchanges mesh stream
+messages (`advertise`, `send-message-request`, `send-message-response`) with
+peer nodes, caches remote agent summaries, and returns a followable pending
+task reference that `agents.get_task` resolves when the owner replies. The
+two-node flow is exercised by
+[scripts/e2e-private-mesh-pr-review.sh](https://github.com/Mesh-LLM/agents-plugin/blob/main/scripts/e2e-private-mesh-pr-review.sh):
+node A advertises `examples/pr-review`, node B discovers it over its console
+MCP endpoint and sends a remote A2A task, and the script verifies
+`summary.md` and `findings.json` artifacts land back on B.
+
+Mesh-wide discovery and remote routing are the next layer — see
+[docs/plan.md](https://github.com/Mesh-LLM/agents-plugin/blob/main/docs/plan.md)
+for the tracked plan.
+
+## Adding a runtime
+
+Most new coding runtimes need no code change: if the harness can serve an
+ACP-compatible stdio process, configure `type = "acp"` with the command and
+substitutions. Add a named preset only when Mesh should provide first-class
+`type = "my_harness"` syntax:
+
+1. Add a `RuntimeKind` variant in `crates/mesh-agents-a2a/src/registry.rs`.
+2. Add the matching `AgentRuntimeArg` value in `crates/mesh-agents-cli/src/main.rs`.
+3. Teach `crates/mesh-agents-cli/src/agents.rs` how
+   `mesh-llm agents init --runtime <name>` writes the starter `runtime.toml`.
+4. Add command resolution in `crates/mesh-agents-acp-bridge/src/lib.rs`,
+   mapping the runtime to an ACP stdio command and default args.
+5. Keep the preset on the same substitution path as `type = "acp"`.
+6. Add tests for default command selection, explicit `command` override
+   behavior, substitutions, and generated config.
+
+Runtimes that are already full remote A2A services should not go through ACP
+— use `runtime.type = "remote"` instead.
+
+## What commonly goes wrong
+
+- **Stale harness assumptions.** Named presets resolve to ACP commands at
+  task start; if the harness binary is missing, the task fails before any
+  prompt is sent.
+- **Task references vs final tasks.** A `task_id` from a remote send is a
+  pending reference, not a persisted A2A task — poll `agents.get_task` until
+  it resolves.
+- **Clippy is strict.** The workspace forbids `unsafe`, and CI runs
+  `cargo clippy -- -D warnings`, so `unwrap` and `todo!` in new code fail
+  builds.
+
+Next: [Releasing](/releasing/) covers CI and release packaging.

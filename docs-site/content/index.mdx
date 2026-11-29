@@ -1,0 +1,85 @@
+---
+title: Mesh agents plugin
+description: Mesh-native A2A agents, MCP tools, and an ACP harness bridge for mesh-llm.
+---
+
+# Introducing the agents plugin
+
+The `agents` plugin lets a [mesh-llm](https://github.com/Mesh-LLM/mesh-llm)
+node host and advertise useful [A2A](https://a2a-protocol.org/latest/specification/)
+agents. A mesh node is not itself an agent, and the mesh is not one giant
+agent. Instead, any node can publish Agent Cards for agents it is willing to
+run, and MCP-capable clients — Codex, OpenCode, Goose, Claude, Pi — get one
+local MCP endpoint for finding agents, sending tasks, and reading artifacts.
+
+That makes the mesh a shared agent cloud. You define an agent once under
+`~/.mesh-llm/agents/<agent-id>/` on the node that owns it, and every client
+connected to Mesh's MCP endpoint can discover and use it without knowing where
+the agent actually runs.
+
+## The shortest useful example
+
+Install the plugin, copy the ready-made `pr-review` demo agent into your local
+registry, and validate it:
+
+```bash
+mesh-llm plugins install Mesh-LLM/agents
+mkdir -p ~/.mesh-llm/agents
+cp -R examples/pr-review ~/.mesh-llm/agents/pr-review
+mesh-llm agents validate pr-review
+```
+
+Launch a client through Mesh, then just ask for the work:
+
+```bash
+mesh-llm opencode
+```
+
+```text
+Code review Mesh-LLM/mesh-llm#708.
+```
+
+You never name an agent or ask for discovery. The client finds a matching
+agent through Mesh's MCP tools, Mesh sends the A2A task, and the review comes
+back as a normal answer with artifacts you can open.
+
+## What the plugin provides
+
+- a directory-backed A2A agent registry loading native Agent Card JSON from
+  `~/.mesh-llm/agents/`
+- six MCP tools for listing agents, inspecting Agent Cards, sending messages,
+  reading tasks, and reading artifacts
+- persistent A2A task state backed by SQLite
+- an ACP bridge that drives local coding-agent harnesses such as OpenCode,
+  Goose, and Pi
+- CLI tools for authoring and validating local agent definitions
+- packaged [Agent Skills](https://github.com/Mesh-LLM/agents-plugin/tree/main/skills)
+  for using and authoring Mesh agents from AI clients
+
+## How MCP, A2A, and ACP fit together
+
+- MCP is how the coding client talks to Mesh (`http://127.0.0.1:3131/mcp`).
+- A2A is how Mesh describes agents and carries tasks, status updates, and
+  artifacts.
+- ACP is how a local A2A agent drives a coding harness such as OpenCode.
+
+The caller only ever sees MCP. Mesh Agents owns the registry, routing, task
+state, and the bridge into the harness.
+
+## Status
+
+The local foundation is implemented today: local agent definitions, ACP
+harness execution, task persistence, and artifacts all work end to end. The
+[README](https://github.com/Mesh-LLM/agents-plugin/blob/main/README.md) and
+[docs/plan.md](https://github.com/Mesh-LLM/agents-plugin/blob/main/docs/plan.md)
+track the next layer — mesh-wide discovery and remote routing — as work in
+progress. Recent commits already made remote agent task references followable,
+but treat cross-node behavior as evolving.
+
+## Where to go next
+
+- [Getting Started](/getting-started/) — install, connect a client, run the demo.
+- [Defining Agents](/authoring/) — Agent Cards, `runtime.toml`, instructions, and the CLI.
+- [MCP Tools](/mcp-tools/) — the exact tool surface and task/artifact lifecycle.
+- [Architecture](/architecture/) — crates, routing, and how to add a runtime.
+- [Releasing](/releasing/) — CI, release archives, and the end-to-end smoke test.

@@ -1,0 +1,103 @@
+---
+title: MCP Tools
+description: The agents tool surface, task and artifact lifecycle, the stdio server, and autonomous loops.
+---
+
+# MCP Tools
+
+Clients never talk to agents directly — they call MCP tools on Mesh's hosted
+endpoint. Mesh's endpoint is an aggregate endpoint, so visible tool names are
+prefixed with the plugin name to avoid collisions:
+
+```text
+http://127.0.0.1:3131/mcp
+```
+
+| Tool | Arguments | Purpose |
+| --- | --- | --- |
+| `agents.get_agents` | — | List available agents, with runtime summaries. |
+| `agents.get_agent` | `agent_id` | Read one agent's native Agent Card and runtime summary. |
+| `agents.send_message` | `agent_id`, `message`, `context_id?` | Send a message to an agent through A2A. Returns a task reference. |
+| `agents.get_task` | `agent_id`, `task_id` | Fetch persisted task state. |
+| `agents.view_text_artifact` | `agent_id`, `task_id`, `artifact_id` | Read text parts from a task artifact. |
+| `agents.view_data_artifact` | `agent_id`, `task_id`, `artifact_id` | Read a structured task artifact. |
+
+## The shortest working example
+
+You do not call these tools by hand. A natural prompt is enough — the client
+skill ([skills/mesh-agents](https://github.com/Mesh-LLM/agents-plugin/blob/main/skills/mesh-agents/SKILL.md))
+tells capable clients the workflow:
+
+```text
+Code review Mesh-LLM/mesh-llm#708.
+```
+
+Behind the scenes the client calls `agents.get_agents`, picks an agent
+advertising a review skill, sends the brief with `agents.send_message`, polls
+`agents.get_task` until completion, and reads `summary.md` and
+`findings.json` with the artifact tools. Preserve the returned `task_id` — it
+is the handle for polling and artifact reads.
+
+## Task and artifact lifecycle
+
+1. `agents.send_message` returns a task reference. For a remote agent this is
+   a *pending* reference; `agents.get_task` resolves it to the final A2A task
+   once the owning node replies.
+2. Tasks progress through A2A states (`submitted`, `working`, `completed`)
+   and every state change is persisted to the per-agent SQLite task store, so
+   tasks survive restarts and can be re-read later.
+3. Completed tasks carry artifacts. The `pr-review` demo returns
+   `summary.md` (text) and `findings.json` (structured data); if a harness
+   writes no artifacts, the bridge attaches default ones so callers always
+   have something to read.
+
+## Standalone stdio server
+
+You can run the same tool surface without a mesh node over stdio:
+
+```bash
+agents mcp --agents-dir ~/.mesh-llm/agents
+```
+
+This exposes the A2A client tools (`get_agents`, `get_agent`, `send_message`,
+`get_task`, `view_text_artifact`, `view_data_artifact`) for local agents only.
+Both `--agents-dir` and `--data-dir` default to `~/.mesh-llm` locations.
+
+## Autonomous agents
+
+Autonomous loops use the same MCP and A2A surfaces — the only difference is
+the trigger. A practical starting point is `opencode-loopd`, run from the
+project to monitor:
+
+```bash
+opencode-loopd --project . --every 5m --prompt-file loop-prompt.md
+```
+
+A `loop-prompt.md` for the `pr-review` demo might say:
+
+```markdown
+Check this repository for pull requests that are ready for review. When a PR
+needs review, use Mesh MCP to find a suitable pull request review agent, send
+the review task, wait for completion, and summarize the findings artifact.
+Do not create duplicate reviews for the same PR.
+```
+
+The OpenCode environment must already have Mesh MCP configured — launch it
+with `mesh-llm opencode` or register `http://127.0.0.1:3131/mcp` directly.
+Mesh needs no scheduler of its own; the loop is just another MCP client.
+
+## What commonly goes wrong
+
+- **Tool names differ.** Unprefixed aliases (`get_agents`) appear on the
+  standalone stdio server; the mesh aggregate endpoint uses `agents.`-prefixed
+  names. Same workflow either way.
+- **Vague delegation.** "Use an agent for this" without checking what is
+  available wastes a round trip. Concrete briefs — repository, PR number,
+  constraints — get better results.
+- **Secrets in prompts.** Do not put tokens, private keys, or unrelated local
+  files in a task prompt; the brief may travel to another node's agent.
+- **No suitable agent.** The skill directs the client to say so and continue
+  locally rather than inventing agent ids.
+
+Next: [Architecture](/architecture/) explains what the plugin does inside the
+node.
