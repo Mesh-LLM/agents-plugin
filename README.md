@@ -663,3 +663,7 @@ and uploads:
 
 Each archive is rooted under `agents/` and includes `plugin.toml`, the native
 `agents` executable, packaged `skills/`, `README.md`, and `LICENSE`.
+
+The same guidance is published as a browsable site in
+[docs-site](docs-site/). Run `npm run dev` in that directory to preview it
+locally and `npm run build` to produce the static production output.

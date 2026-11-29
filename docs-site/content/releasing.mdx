@@ -1,0 +1,68 @@
+---
+title: Releasing
+description: CI checks, tagged release archives, and the pre-demo end-to-end smoke test.
+---
+
+# Releasing
+
+Releases are built by GitHub Actions. Push a version tag:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Or run the `Release` workflow manually from the Actions tab with a `v*`
+version such as `v0.1.0`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and push to `main` on
+Ubuntu: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+--locked -- -D warnings`, `cargo test --workspace --locked`, and
+`cargo build --workspace --locked`. Keep those green locally and CI stays
+boring.
+
+## Release archives
+
+The Release workflow builds and publishes three archives:
+
+| Target | Runner | Archive |
+| --- | --- | --- |
+| `linux-x86_64` | `ubuntu-latest` | `agents-x86_64-unknown-linux-gnu.tar.gz` |
+| `macos-aarch64` | `macos-14` | `agents-aarch64-apple-darwin.tar.gz` |
+| `windows-x86_64` | `windows-latest` | `agents-x86_64-pc-windows-msvc.zip` |
+
+Each archive is rooted under `agents/` and contains the native `agents`
+executable, `plugin.toml`, packaged `skills/`, `README.md`, and `LICENSE` —
+an extracted directory is immediately installable with
+`mesh-llm plugins install Mesh-LLM/agents`.
+
+## Checklist for a release
+
+1. Bump the version in `Cargo.toml` (`workspace.package.version`) and
+   `examples` if their cards need it, commit, then push the tag.
+2. Watch the Release workflow; all three targets must go green.
+3. Confirm the GitHub release lists all three archives.
+4. Before demoing, run the private two-node smoke test with a built
+   mesh-llm:
+
+   ```bash
+   MESH_LLM_BIN=/path/to/mesh-llm ./scripts/e2e-private-mesh-pr-review.sh
+   ```
+
+   The script starts two isolated private mesh nodes, advertises
+   `examples/pr-review` from node A, discovers it from node B, sends a remote
+   A2A task, and verifies the `summary.md` and `findings.json` artifacts.
+
+## What commonly goes wrong
+
+- **Unmatched files fail the release.** The publish step uses
+  `fail_on_unmatched_files`, so a missing archive fails the whole release
+  rather than publishing a partial set.
+- **Live OpenCode tests are ignored locally.** The live ACP tests need an
+  installed and configured OpenCode harness; plain `cargo test` skips them by
+  design, so CI green does not prove a harness works on your machine.
+- **Version drift.** The workspace version lives once in `Cargo.toml`
+  `[workspace.package]`; keep `examples/pr-review/agent-card.json` versions
+  in step manually when you bump it.
