@@ -918,8 +918,10 @@ mod tests {
         let root = temp_root("templates");
         let instructions_path = root.join("instructions.md");
         std::fs::write(&instructions_path, "Review carefully.").unwrap();
+        let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = std::env::var(home_var).unwrap();
         let mut runtime = runtime(RuntimeKind::Acp);
-        runtime.command = Some("{{ env.HOME }}/bin/harness".to_string());
+        runtime.command = Some(format!("{{{{ env.{home_var} }}}}/bin/harness"));
         runtime.args = vec![
             "--agent".to_string(),
             "{{ agent.id }}".to_string(),
@@ -930,7 +932,7 @@ mod tests {
             "--mcp".to_string(),
             "{{ mesh.mcp_url }}".to_string(),
             "--config".to_string(),
-            "$HOME/.config/harness.toml".to_string(),
+            format!("${home_var}/.config/harness.toml"),
         ];
         runtime.env.insert(
             "TASK_ARTIFACTS".to_string(),
@@ -959,10 +961,7 @@ mod tests {
             args[0],
             format!("TASK_ARTIFACTS={}", paths.artifacts_dir.display())
         );
-        assert_eq!(
-            args[1],
-            format!("{}/bin/harness", std::env::var("HOME").unwrap())
-        );
+        assert_eq!(args[1], format!("{home}/bin/harness"));
         let expected = vec![
             "--agent".to_string(),
             "pr-review".to_string(),
@@ -973,7 +972,7 @@ mod tests {
             "--mcp".to_string(),
             "http://127.0.0.1:3131/mcp".to_string(),
             "--config".to_string(),
-            format!("{}/.config/harness.toml", std::env::var("HOME").unwrap()),
+            format!("{home}/.config/harness.toml"),
         ];
         assert_eq!(&args[2..], expected.as_slice());
     }
