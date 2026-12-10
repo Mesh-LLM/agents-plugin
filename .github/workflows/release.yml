@@ -1,6 +1,10 @@
 name: Release
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - plugin.toml
   push:
     tags:
       - "v*"
@@ -12,7 +16,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -28,8 +32,14 @@ jobs:
             plugin_binary: agents
             archive: agents-x86_64-unknown-linux-gnu.tar.gz
             package: tar
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            build_binary: agents
+            plugin_binary: agents
+            archive: agents-aarch64-unknown-linux-gnu.tar.gz
+            package: tar
           - name: macos-aarch64
-            os: macos-14
+            os: macos-15
             build_binary: agents
             plugin_binary: agents
             archive: agents-aarch64-apple-darwin.tar.gz
@@ -39,6 +49,12 @@ jobs:
             build_binary: agents.exe
             plugin_binary: agents.exe
             archive: agents-x86_64-pc-windows-msvc.zip
+            package: zip
+          - name: windows-aarch64
+            os: windows-11-arm
+            build_binary: agents.exe
+            plugin_binary: agents.exe
+            archive: agents-aarch64-pc-windows-msvc.zip
             package: zip
 
     steps:
@@ -53,6 +69,9 @@ jobs:
 
       - name: Build release binary
         run: cargo build -p mesh-agents --bin agents --release --locked
+
+      - name: Test release binary
+        run: cargo test -p mesh-agents --release --locked
 
       - name: Package Unix archive
         if: matrix.package == 'tar'
@@ -84,8 +103,11 @@ jobs:
 
   publish:
     name: Publish GitHub release
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v4
